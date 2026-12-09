@@ -5,7 +5,7 @@ const API = "http://localhost:5000/api";
 
 function App() {
   const today =new Date();
-  const minData = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const inData = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const [token, setToken] = useState(
     sessionStorage.getItem("submitflow_token") || ""
   );

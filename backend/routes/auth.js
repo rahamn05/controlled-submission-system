@@ -22,7 +22,7 @@ router.post("/login", async (req, res) => {
 
     if (!user || !user.active) {
       return res.status(401).json({
-        message: "Invalid email or password"
+        message: "Account is inactive or login details are incorrect"
       });
     }
 
@@ -37,6 +37,10 @@ router.post("/login", async (req, res) => {
       });
     }
 
+    // Reset inactivity timer after successful login.
+    user.lastLoginAt = new Date();
+    await user.save();
+
     const token = jwt.sign(
       {
         id: user._id,
@@ -46,7 +50,7 @@ router.post("/login", async (req, res) => {
       { expiresIn: "1d" }
     );
 
-    res.json({
+    return res.json({
       message: "Login successful",
       token,
       user: {
@@ -54,11 +58,14 @@ router.post("/login", async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
-        studentId: user.studentId
+        studentId: user.studentId,
+        active: user.active
       }
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Login error:", error);
+
+    return res.status(500).json({
       message: "Login failed"
     });
   }
@@ -70,7 +77,8 @@ router.get("/me", protect, (req, res) => {
     name: req.user.name,
     email: req.user.email,
     role: req.user.role,
-    studentId: req.user.studentId
+    studentId: req.user.studentId,
+    active: req.user.active
   });
 });
 

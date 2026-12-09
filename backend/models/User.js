@@ -33,6 +33,27 @@ const userSchema = new mongoose.Schema(
     active: {
       type: Boolean,
       default: true
+    },
+    lastLoginAt: {
+      type: Date,
+      default: Date.now
+    },
+    deactivatedAt: {
+      type: Date,
+      default: null
+    },
+    deactivationReason: {
+      type: String,
+      enum: ["inactivity", "manual", "graduation", null],
+      default: null
+    },
+    graduatedAt: {
+      type: Date,
+      default: null
+    },
+    retentionDeleteAt: {
+      type: Date,
+      default: null
     }
   },
   { timestamps: true }

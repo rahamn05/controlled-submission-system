@@ -12,7 +12,6 @@ async function protect(req, res, next) {
     }
 
     const token = header.split(" ")[1];
-
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     const user = await User.findById(decoded.id);

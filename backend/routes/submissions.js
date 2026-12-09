@@ -4,7 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 
-const Submission = require("../models/submission");
+const Submission = require("../models/Submission");
 const Assignment = require("../models/Assignment");
 const { protect, adminOnly } = require("../middleware/auth");
 
@@ -27,7 +27,9 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: {
+    fileSize: 10 * 1024 * 1024
+  },
   fileFilter: (req, file, cb) => {
     const validExtension =
       path.extname(file.originalname).toLowerCase() === ".pdf";
@@ -42,16 +44,33 @@ const upload = multer({
 
 router.use(protect);
 
+async function removeUploadedFile(filePath) {
+  if (!filePath) return;
+
+  try {
+    await fs.promises.unlink(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+}
+
 // Submit assignment
 router.post("/", upload.single("pdf"), async (req, res) => {
   let savedFilePath;
 
   try {
     if (req.user.role !== "student") {
+      if (req.file) {
+        await removeUploadedFile(req.file.path);
+      }
+
       return res.status(403).json({
         message: "Only students can submit assignments"
       });
     }
+
     if (!req.file) {
       return res.status(400).json({
         message: "Please select a PDF file"
@@ -62,20 +81,30 @@ router.post("/", upload.single("pdf"), async (req, res) => {
 
     const { assignmentId, description } = req.body;
 
+    if (!assignmentId) {
+      await removeUploadedFile(savedFilePath);
+
+      return res.status(400).json({
+        message: "Assignment ID is required"
+      });
+    }
+
     const assignment = await Assignment.findOne({
       _id: assignmentId,
       active: true
     });
 
     if (!assignment) {
-      fs.unlinkSync(savedFilePath);
+      await removeUploadedFile(savedFilePath);
+
       return res.status(404).json({
         message: "Assignment not found"
       });
     }
 
     if (assignment.deadline < new Date()) {
-      fs.unlinkSync(savedFilePath);
+      await removeUploadedFile(savedFilePath);
+
       return res.status(400).json({
         message: "Submission deadline has passed"
       });
@@ -87,7 +116,8 @@ router.post("/", upload.single("pdf"), async (req, res) => {
     });
 
     if (existing) {
-      fs.unlinkSync(savedFilePath);
+      await removeUploadedFile(savedFilePath);
+
       return res.status(409).json({
         message: "You have already submitted this assignment"
       });
@@ -110,9 +140,15 @@ router.post("/", upload.single("pdf"), async (req, res) => {
       submission
     });
   } catch (error) {
-    if (savedFilePath && fs.existsSync(savedFilePath)) {
-      fs.unlinkSync(savedFilePath);
+    if (savedFilePath) {
+      try {
+        await removeUploadedFile(savedFilePath);
+      } catch (fileError) {
+        console.error("Uploaded file cleanup failed:", fileError);
+      }
     }
+
+    console.error("Submission error:", error);
 
     res.status(500).json({
       message: error.message || "Submission failed"
@@ -120,7 +156,7 @@ router.post("/", upload.single("pdf"), async (req, res) => {
   }
 });
 
-// Student gets own submissions; admin gets all
+// Student gets own submissions; admin gets all.
 router.get("/", async (req, res) => {
   try {
     const filter =
@@ -135,6 +171,8 @@ router.get("/", async (req, res) => {
 
     res.json(submissions);
   } catch (error) {
+    console.error("Load submissions error:", error);
+
     res.status(500).json({
       message: "Could not load submissions"
     });
@@ -162,7 +200,10 @@ router.get("/:id/download", async (req, res) => {
       });
     }
 
-    if (!submission.filePath || !fs.existsSync(submission.filePath)) {
+    if (
+      !submission.filePath ||
+      !fs.existsSync(submission.filePath)
+    ) {
       return res.status(404).json({
         message: "File not found on server"
       });
@@ -173,6 +214,8 @@ router.get("/:id/download", async (req, res) => {
       submission.originalFileName || "assignment.pdf"
     );
   } catch (error) {
+    console.error("Download error:", error);
+
     res.status(500).json({
       message: "Download failed"
     });
@@ -193,7 +236,7 @@ router.patch("/:id/status", adminOnly, async (req, res) => {
     const submission = await Submission.findByIdAndUpdate(
       req.params.id,
       { status: req.body.status },
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!submission) {
@@ -204,6 +247,8 @@ router.patch("/:id/status", adminOnly, async (req, res) => {
 
     res.json(submission);
   } catch (error) {
+    console.error("Update submission status error:", error);
+
     res.status(500).json({
       message: "Could not update status"
     });

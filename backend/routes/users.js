@@ -24,10 +24,13 @@ router.post("/", async (req, res) => {
       });
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedStudentId = studentId.trim();
+
     const existing = await User.findOne({
       $or: [
-        { email: email.toLowerCase().trim() },
-        { studentId: studentId.trim() }
+        { email: normalizedEmail },
+        { studentId: normalizedStudentId }
       ]
     });
 
@@ -40,11 +43,13 @@ router.post("/", async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 12);
 
     const student = await User.create({
-      name,
-      email: email.toLowerCase().trim(),
+      name: name.trim(),
+      email: normalizedEmail,
       password: hashedPassword,
-      studentId: studentId.trim(),
-      role: "student"
+      studentId: normalizedStudentId,
+      role: "student",
+      active: true,
+      lastLoginAt: new Date()
     });
 
     res.status(201).json({
@@ -54,10 +59,13 @@ router.post("/", async (req, res) => {
         name: student.name,
         email: student.email,
         studentId: student.studentId,
-        role: student.role
+        role: student.role,
+        active: student.active
       }
     });
   } catch (error) {
+    console.error("Create student error:", error);
+
     res.status(500).json({
       message: "Could not create student"
     });
@@ -67,19 +75,23 @@ router.post("/", async (req, res) => {
 // List students
 router.get("/", async (req, res) => {
   try {
-    const students = await User.find({ role: "student" })
+    const students = await User.find({
+      role: "student"
+    })
       .select("-password")
       .sort({ createdAt: -1 });
 
     res.json(students);
   } catch (error) {
+    console.error("List students error:", error);
+
     res.status(500).json({
       message: "Could not load students"
     });
   }
 });
 
-// Activate or deactivate student
+// Manually activate or deactivate student
 router.patch("/:id/status", async (req, res) => {
   try {
     const { active } = req.body;
@@ -90,11 +102,10 @@ router.patch("/:id/status", async (req, res) => {
       });
     }
 
-    const student = await User.findOneAndUpdate(
-      { _id: req.params.id, role: "student" },
-      { active },
-      { new: true }
-    ).select("-password");
+    const student = await User.findOne({
+      _id: req.params.id,
+      role: "student"
+    });
 
     if (!student) {
       return res.status(404).json({
@@ -102,13 +113,89 @@ router.patch("/:id/status", async (req, res) => {
       });
     }
 
+    if (student.graduatedAt) {
+      return res.status(400).json({
+        message: "Graduated student cannot be reactivated here"
+      });
+    }
+
+    student.active = active;
+
+    if (active) {
+      student.deactivatedAt = null;
+      student.deactivationReason = null;
+      student.lastLoginAt = new Date();
+    } else {
+      student.deactivatedAt = new Date();
+      student.deactivationReason = "manual";
+    }
+
+    await student.save();
+
     res.json({
       message: "Student status updated",
       student
     });
   } catch (error) {
+    console.error("Update status error:", error);
+
     res.status(500).json({
-      message: "Could not update student"
+      message: "Could not update student status"
+    });
+  }
+});
+
+// Graduate student and schedule deletion after one year
+router.patch("/:id/graduate", async (req, res) => {
+  try {
+    const student = await User.findOne({
+      _id: req.params.id,
+      role: "student"
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        message: "Student not found"
+      });
+    }
+
+    if (student.graduatedAt) {
+      return res.status(409).json({
+        message: "Student is already marked as graduated"
+      });
+    }
+
+    const graduationDate = new Date();
+    const deletionDate = new Date(graduationDate);
+
+    deletionDate.setFullYear(
+      deletionDate.getFullYear() + 1
+    );
+
+    student.active = false;
+    student.graduatedAt = graduationDate;
+    student.deactivatedAt = graduationDate;
+    student.deactivationReason = "graduation";
+    student.retentionDeleteAt = deletionDate;
+
+    await student.save();
+
+    res.json({
+      message: "Graduation recorded. Account and records are scheduled for deletion after one year.",
+      student: {
+        id: student._id,
+        name: student.name,
+        studentId: student.studentId,
+        active: student.active,
+        graduatedAt: student.graduatedAt,
+        retentionDeleteAt: student.retentionDeleteAt
+      }
+    });
+  } catch (error) {
+    console.error("Graduate student error:", error);
+
+    res.status(500).json({
+      message: "Could not update graduation status"
     });
   }
 });
