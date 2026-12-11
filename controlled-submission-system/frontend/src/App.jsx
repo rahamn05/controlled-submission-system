@@ -1,658 +1,1629 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState
+} from "react";
+
+import {
+  LayoutDashboard,
+  Users,
+  BookOpen,
+  FileText,
+  Upload,
+  LogOut,
+  GraduationCap,
+  Plus,
+  Search,
+  Menu,
+  X,
+  Download,
+  ShieldCheck,
+  CalendarDays,
+  FileCheck2,
+  Clock3,
+  CheckCircle2,
+  AlertCircle
+} from "lucide-react";
+
 import "./App.css";
 
 const API = "http://localhost:5000/api";
+const TOKEN_KEY = "submitflow_token";
+
+function getLocalDateTime() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric"
+      });
+}
+
+function getGraduationCountdown(deleteDate) {
+  if (!deleteDate) return "Deletion date unavailable";
+
+  const remaining = new Date(deleteDate).getTime() - Date.now();
+
+  if (Number.isNaN(remaining)) return "Deletion date unavailable";
+  if (remaining <= 0) return "Deletion pending";
+
+  return `${Math.ceil(remaining / 86400000)} days remaining`;
+}
+
+function getUserName(user) {
+  return user?.name || user?.fullName || user?.email || "User";
+}
+
+function StatusBadge({ status }) {
+  const normalized = String(status || "pending").toLowerCase();
+
+  let className = "status-badge status-amber";
+
+  if (["active", "approved", "reviewed", "submitted", "completed"].includes(normalized)) {
+    className = "status-badge status-green";
+  } else if (normalized === "graduated") {
+    className = "status-badge status-graduated";
+  } else if (["rejected", "inactive", "failed"].includes(normalized)) {
+    className = "status-badge status-red";
+  }
+
+  return (
+    <span className={className}>
+      {normalized.charAt(0).toUpperCase() + normalized.slice(1)}
+    </span>
+  );
+}
+
+function EmptyRow({ colSpan, children = "No records found." }) {
+  return (
+    <tr>
+      <td className="empty-row" colSpan={colSpan}>
+        {children}
+      </td>
+    </tr>
+  );
+}
 
 function App() {
-  const today =new Date();
-  const inData = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const [token, setToken] = useState(
-    sessionStorage.getItem("submitflow_token") || ""
+    () => localStorage.getItem(TOKEN_KEY) || ""
   );
 
   const [user, setUser] = useState(null);
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
+  const [authChecking, setAuthChecking] = useState(
+    Boolean(localStorage.getItem(TOKEN_KEY))
+  );
+
+  const [page, setPage] = useState("dashboard");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [success, setSuccess] = useState("");
 
   const [students, setStudents] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [submissions, setSubmissions] = useState([]);
 
-  const [studentForm, setStudentForm] = useState({
-    name: "",
+  const [search, setSearch] = useState("");
+
+  const [graduateTarget, setGraduateTarget] = useState(null);
+  const [graduationLoading, setGraduationLoading] = useState(false);
+
+  const [loginData, setLoginData] = useState({
     email: "",
-    password: "",
-    studentId: ""
+    password: ""
   });
 
-  const [assignmentForm, setAssignmentForm] = useState({
+  const [studentData, setStudentData] = useState({
+    name: "",
+    email: "",
+    studentId: "",
+    password: ""
+  });
+
+  const [assignmentData, setAssignmentData] = useState({
     title: "",
     description: "",
     deadline: ""
   });
 
-  const [selectedAssignment, setSelectedAssignment] = useState("");
-  const [description, setDescription] = useState("");
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [submissionData, setSubmissionData] = useState({
+    assignmentId: "",
+    file: null
+  });
 
-  const [page, setPage] = useState("dashboard");
-  const [loading, setLoading] = useState(false);
+  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
 
-  async function api(path, options = {}) {
-    const headers = {
-      ...(options.body instanceof FormData
-        ? {}
-        : { "Content-Type": "application/json" }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers
-    };
+  const request = useCallback(async (path, options = {}) => {
+    const headers = { ...(options.headers || {}) };
+
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const isForm = options.body instanceof FormData;
+
+    if (options.body && !isForm && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
 
     const response = await fetch(`${API}${path}`, {
       ...options,
       headers
     });
 
-    const data = await response.json().catch(() => ({}));
+    const contentType = response.headers.get("content-type") || "";
+
+    const data = contentType.includes("application/json")
+      ? await response.json()
+      : await response.text();
 
     if (!response.ok) {
-      throw new Error(data.message || "Request failed");
+      if (response.status === 401) {
+        localStorage.removeItem(TOKEN_KEY);
+        setToken("");
+        setUser(null);
+      }
+
+      throw new Error(
+        data?.message ||
+        data?.error ||
+        (typeof data === "string" ? data : "Request failed.")
+      );
     }
 
     return data;
-  }
+  }, [token]);
 
-  async function login(e) {
-    e.preventDefault();
-    setError("");
+  const showMessage = (message, type = "success") => {
+    if (type === "error") {
+      setError(message);
+      setSuccess("");
+    } else {
+      setSuccess(message);
+      setError("");
+    }
+
+    window.setTimeout(() => {
+      setError("");
+      setSuccess("");
+    }, 4500);
+  };
+
+  const loadData = useCallback(async () => {
+    if (!token) return;
+
     setLoading(true);
 
     try {
-      const response = await fetch(`${API}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: loginEmail,
-          password: loginPassword
-        })
-      });
+      const [assignmentResult, submissionResult] = await Promise.all([
+        request("/assignments"),
+        request("/submissions")
+      ]);
 
-      const data = await response.json();
+      setAssignments(
+        Array.isArray(assignmentResult)
+          ? assignmentResult
+          : assignmentResult.assignments || []
+      );
 
-      if (!response.ok) {
-        throw new Error(data.message || "Login failed");
+      setSubmissions(
+        Array.isArray(submissionResult)
+          ? submissionResult
+          : submissionResult.submissions || []
+      );
+
+      if (String(user?.role || "").toLowerCase() === "admin") {
+        const usersResult = await request("/users");
+
+        setStudents(
+          Array.isArray(usersResult)
+            ? usersResult
+            : usersResult.users || []
+        );
       }
-
-      sessionStorage.setItem("submitflow_token", data.token);
-      setToken(data.token);
-      setUser(data.user);
-      setLoginPassword("");
-      setMessage("Welcome to SubmitFlow!");
     } catch (err) {
-      setError(err.message);
+      showMessage(err.message, "error");
     } finally {
       setLoading(false);
     }
-  }
+  }, [token, request, user?.role]);
 
-  function logout() {
-    sessionStorage.removeItem("submitflow_token");
+  useEffect(() => {
+    let active = true;
+
+    async function verifySession() {
+      if (!token) {
+        setAuthChecking(false);
+        return;
+      }
+
+      try {
+        const result = await request("/auth/me");
+
+        if (active) {
+          setUser(result.user || result);
+        }
+      } catch {
+        if (active) {
+          localStorage.removeItem(TOKEN_KEY);
+          setToken("");
+          setUser(null);
+        }
+      } finally {
+        if (active) {
+          setAuthChecking(false);
+        }
+      }
+    }
+
+    verifySession();
+
+    return () => {
+      active = false;
+    };
+  }, [token, request]);
+
+  useEffect(() => {
+    if (user && token) {
+      loadData();
+    }
+  }, [user, token, loadData]);
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await request("/auth/login", {
+        method: "POST",
+        body: JSON.stringify(loginData)
+      });
+
+      const receivedToken = result.token || result.accessToken;
+      const receivedUser = result.user || result;
+
+      if (!receivedToken) {
+        throw new Error(
+          "The login response did not include an authentication token."
+        );
+      }
+
+      localStorage.setItem(TOKEN_KEY, receivedToken);
+
+      setToken(receivedToken);
+      setUser(receivedUser);
+      setPage("dashboard");
+
+      setLoginData({
+        email: "",
+        password: ""
+      });
+
+      showMessage("Welcome to SubmitFlow.");
+    } catch (err) {
+      showMessage(err.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem(TOKEN_KEY);
+
     setToken("");
     setUser(null);
+
     setStudents([]);
     setAssignments([]);
     setSubmissions([]);
+
     setPage("dashboard");
-    setMessage("");
-  }
+  };
 
-  async function loadData() {
-    try {
-      const me = await api("/auth/me");
-      setUser(me);
-
-      const [assignmentData, submissionData] = await Promise.all([
-        api("/assignments"),
-        api("/submissions")
-      ]);
-
-      setAssignments(assignmentData);
-      setSubmissions(submissionData);
-
-      if (me.role === "admin") {
-        const studentData = await api("/users");
-        setStudents(studentData);
-      }
-    } catch (err) {
-      logout();
-      setError(err.message);
-    }
-  }
-
-  useEffect(() => {
-    if (token) loadData();
-  }, [token]);
-
-  async function createStudent(e) {
-    e.preventDefault();
-    setError("");
-    setMessage("");
+  const createStudent = async (event) => {
+    event.preventDefault();
 
     try {
-      await api("/users", {
+      await request("/users", {
         method: "POST",
-        body: JSON.stringify(studentForm)
+        body: JSON.stringify(studentData)
       });
 
-      setStudentForm({
+      setStudentData({
         name: "",
         email: "",
-        password: "",
-        studentId: ""
+        studentId: "",
+        password: ""
       });
 
-      setMessage("Student account created successfully.");
-      setStudents(await api("/users"));
-    } catch (err) {
-      setError(err.message);
-    }
-  }
+      await loadData();
 
-  async function createAssignment(e) {
-    e.preventDefault();
-    setError("");
-    setMessage("");
+      showMessage("Student account created.");
+    } catch (err) {
+      showMessage(err.message, "error");
+    }
+  };
+
+  const toggleStudentStatus = async (student) => {
+    try {
+      const nextStatus =
+        student.status === "inactive" || student.isActive === false
+          ? "active"
+          : "inactive";
+
+      await request(`/users/${student._id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: nextStatus,
+          isActive: nextStatus === "active"
+        })
+      });
+
+      await loadData();
+
+      showMessage(`${getUserName(student)} is now ${nextStatus}.`);
+    } catch (err) {
+      showMessage(err.message, "error");
+    }
+  };
+
+  const graduateStudent = async () => {
+    if (!graduateTarget) return;
+
+    setGraduationLoading(true);
 
     try {
-      await api("/assignments", {
-        method: "POST",
-        body: JSON.stringify(assignmentForm)
+      await request(`/users/${graduateTarget._id}/graduate`, {
+        method: "PATCH"
       });
 
-      setAssignmentForm({
+      const name = getUserName(graduateTarget);
+
+      setGraduateTarget(null);
+
+      await loadData();
+
+      showMessage(`${name} has been marked as graduated.`);
+    } catch (err) {
+      showMessage(err.message, "error");
+    } finally {
+      setGraduationLoading(false);
+    }
+  };
+
+  const createAssignment = async (event) => {
+    event.preventDefault();
+
+    try {
+      await request("/assignments", {
+        method: "POST",
+        body: JSON.stringify({
+          ...assignmentData,
+          deadline: assignmentData.deadline
+            ? new Date(assignmentData.deadline).toISOString()
+            : ""
+        })
+      });
+
+      setAssignmentData({
         title: "",
         description: "",
         deadline: ""
       });
 
-      setMessage("Assignment created successfully.");
-      setAssignments(await api("/assignments"));
+      await loadData();
+
+      showMessage("Assignment created.");
     } catch (err) {
-      setError(err.message);
+      showMessage(err.message, "error");
     }
-  }
+  };
 
-  async function submitAssignment(e) {
-    e.preventDefault();
-    setError("");
-    setMessage("");
+  const submitPdf = async (event) => {
+    event.preventDefault();
 
-    if (!selectedAssignment || !selectedFile) {
-      setError("Choose an assignment and PDF file.");
-      return;
+    if (!submissionData.file) {
+      return showMessage("Choose a PDF file first.", "error");
     }
 
-    const formData = new FormData();
-    formData.append("assignmentId", selectedAssignment);
-    formData.append("description", description);
-    formData.append("pdf", selectedFile);
+    if (
+      submissionData.file.type !== "application/pdf" &&
+      !submissionData.file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      return showMessage("Only PDF files are allowed.", "error");
+    }
+
+    const body = new FormData();
+
+    body.append("assignmentId", submissionData.assignmentId);
+    body.append("file", submissionData.file);
 
     try {
-      await api("/submissions", {
+      await request("/submissions", {
         method: "POST",
-        body: formData
+        body
       });
 
-      setMessage("Assignment submitted successfully!");
-      setSelectedFile(null);
-      setDescription("");
-      setSubmissions(await api("/submissions"));
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function updateStudent(student) {
-    try {
-      await api(`/users/${student._id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ active: !student.active })
+      setSubmissionData({
+        assignmentId: "",
+        file: null
       });
 
-      setStudents(await api("/users"));
-    } catch (err) {
-      setError(err.message);
-    }
-  }
+      event.target.reset();
 
-  async function updateSubmission(id, status) {
+      await loadData();
+
+      showMessage("PDF submitted successfully.");
+    } catch (err) {
+      showMessage(err.message, "error");
+    }
+  };
+
+  const updateSubmissionStatus = async (submissionId, status) => {
     try {
-      await api(`/submissions/${id}/status`, {
+      await request(`/submissions/${submissionId}/status`, {
         method: "PATCH",
         body: JSON.stringify({ status })
       });
 
-      setSubmissions(await api("/submissions"));
-      setMessage("Submission status updated.");
-    } catch (err) {
-      setError(err.message);
-    }
-  }
+      await loadData();
 
-  async function downloadFile(id, fileName) {
+      showMessage("Submission status updated.");
+    } catch (err) {
+      showMessage(err.message, "error");
+    }
+  };
+
+  const downloadSubmission = async (submission) => {
     try {
-      const response = await fetch(
-        `${API}/submissions/${id}/download`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`
-          }
-        }
-      );
+      const fileUrl =
+        submission.fileUrl ||
+        submission.filePath ||
+        submission.url;
+
+      if (!fileUrl) {
+        throw new Error("No download link is available for this submission.");
+      }
+
+      const absoluteUrl = fileUrl.startsWith("http")
+        ? fileUrl
+        : `http://localhost:5000${fileUrl.startsWith("/") ? "" : "/"}${fileUrl}`;
+
+      const response = await fetch(absoluteUrl, {
+        headers: token
+          ? { Authorization: `Bearer ${token}` }
+          : {}
+      });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.message || "Download failed");
+        throw new Error("Unable to download this PDF.");
       }
 
       const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
+      const objectUrl = URL.createObjectURL(blob);
+
       const link = document.createElement("a");
 
-      link.href = url;
-      link.download = fileName || "assignment.pdf";
+      link.href = objectUrl;
+      link.download =
+        submission.fileName ||
+        submission.originalName ||
+        "submission.pdf";
+
+      document.body.appendChild(link);
       link.click();
+      link.remove();
 
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(objectUrl);
     } catch (err) {
-      setError(err.message);
+      showMessage(err.message, "error");
     }
-  }
+  };
 
-  if (!token || !user) {
+  const filteredStudents = useMemo(() => {
+    return students.filter((student) => {
+      const query = search.toLowerCase();
+
+      return [
+        student.name,
+        student.fullName,
+        student.email,
+        student.studentId
+      ].some((value) =>
+        String(value || "").toLowerCase().includes(query)
+      );
+    });
+  }, [students, search]);
+
+  const filteredSubmissions = useMemo(() => {
+    return submissions.filter((submission) => {
+      const query = search.toLowerCase();
+
+      return [
+        submission.student?.name,
+        submission.studentName,
+        submission.assignment?.title,
+        submission.assignmentTitle,
+        submission.status
+      ].some((value) =>
+        String(value || "").toLowerCase().includes(query)
+      );
+    });
+  }, [submissions, search]);
+
+  const stats = [
+    {
+      label: "Total students",
+      value: students.length,
+      icon: Users,
+      tone: "blue"
+    },
+    {
+      label: "Assignments",
+      value: assignments.length,
+      icon: BookOpen,
+      tone: "purple"
+    },
+    {
+      label: "Submissions",
+      value: submissions.length,
+      icon: FileText,
+      tone: "green"
+    },
+    {
+      label: "Pending review",
+      value: submissions.filter(
+        (s) => String(s.status || "pending").toLowerCase() === "pending"
+      ).length,
+      icon: Clock3,
+      tone: "amber"
+    }
+  ];
+
+  if (authChecking) {
     return (
-      <div className="login-page">
-        <form className="login-card" onSubmit={login}>
-          <div className="logo">SF</div>
-          <h1>SubmitFlow</h1>
-          <p>Academic Submission Portal</p>
-
-          <h2>Welcome Back</h2>
-          <label>Email Address</label>
-          <input
-            type="email"
-            value={loginEmail}
-            onChange={(e) => setLoginEmail(e.target.value)}
-            placeholder="Enter your email"
-            required
-          />
-
-          <label>Password</label>
-          <input
-            type="password"
-            value={loginPassword}
-            onChange={(e) => setLoginPassword(e.target.value)}
-            placeholder="Enter your password"
-            required
-          />
-
-          {error && <div className="alert error">{error}</div>}
-
-          <button className="primary-button" disabled={loading}>
-            {loading ? "Logging in..." : "Login"}
-          </button>
-
-          <small>
-            Student accounts are provided by the administrator.
-          </small>
-        </form>
+      <div className="loading-screen">
+        <div className="loader" />
+        <p>Checking your session…</p>
       </div>
     );
   }
 
-  const isAdmin = user.role === "admin";
+  if (!user) {
+    return (
+      <div className="login-page">
+        <div className="login-decoration">
+          <div className="login-decoration-circle circle-one" />
+          <div className="login-decoration-circle circle-two" />
+
+          <div className="login-decoration-content">
+            <div className="brand-mark large">
+              <ShieldCheck size={28} />
+            </div>
+
+            <h1>SubmitFlow</h1>
+
+            <p>
+              One place for assignments, submissions and academic progress.
+            </p>
+          </div>
+        </div>
+
+        <div className="login-side">
+          <form className="login-card" onSubmit={handleLogin}>
+            <span className="eyebrow">WELCOME BACK</span>
+
+            <h2>Sign in to your account</h2>
+
+            <p className="muted">
+              Enter your credentials to continue.
+            </p>
+
+            {error && (
+              <div className="alert error">
+                <AlertCircle size={17} />
+                {error}
+              </div>
+            )}
+
+            <label className="form-field">
+              <span>Email address</span>
+
+              <input
+                type="email"
+                required
+                value={loginData.email}
+                onChange={(e) =>
+                  setLoginData({
+                    ...loginData,
+                    email: e.target.value
+                  })
+                }
+                placeholder="you@example.com"
+              />
+            </label>
+
+            <label className="form-field">
+              <span>Password</span>
+
+              <input
+                type="password"
+                required
+                value={loginData.password}
+                onChange={(e) =>
+                  setLoginData({
+                    ...loginData,
+                    password: e.target.value
+                  })
+                }
+                placeholder="Enter your password"
+              />
+            </label>
+
+            <button className="primary-button full-button" disabled={loading}>
+              {loading ? "Signing in…" : "Sign in"}
+            </button>
+
+            <div className="login-footer">
+              Secure academic submission portal
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const navItems = [
+    {
+      id: "dashboard",
+      label: "Dashboard",
+      icon: LayoutDashboard
+    },
+    ...(isAdmin
+      ? [{ id: "students", label: "Students", icon: Users }]
+      : []),
+    {
+      id: "assignments",
+      label: "Assignments",
+      icon: BookOpen
+    },
+    {
+      id: "submissions",
+      label: "Submissions",
+      icon: FileText
+    }
+  ];
 
   return (
     <div className="app-layout">
-      <aside className="sidebar">
-        <h2>🔴 SubmitFlow</h2>
-        <p className="sidebar-caption">ACADEMIC PORTAL</p>
+      {graduateTarget && (
+        <div
+          className="modal-overlay"
+          onMouseDown={(e) => {
+            if (
+              e.target === e.currentTarget &&
+              !graduationLoading
+            ) {
+              setGraduateTarget(null);
+            }
+          }}
+        >
+          <div
+            className="graduation-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="graduation-title"
+          >
+            <div className="modal-icon">
+              <GraduationCap size={30} />
+            </div>
 
-        <button onClick={() => setPage("dashboard")}>
-          ▦ Dashboard
-        </button>
+            <h2 id="graduation-title">Confirm Graduation</h2>
 
-        {isAdmin && (
-          <>
-            <button onClick={() => setPage("students")}>
-              👥 Manage Students
-            </button>
-            <button onClick={() => setPage("create-assignment")}>
-              + Create Assignment
-            </button>
-          </>
-        )}
+            <p>
+              Are you sure you want to mark{" "}
+              <strong>{getUserName(graduateTarget)}</strong> as graduated?
+            </p>
 
-        {!isAdmin && (
-          <button onClick={() => setPage("submit")}>
-            + Submit Assignment
+            <div className="graduation-notice">
+              <strong>What happens next?</strong>
+
+              <ul>
+                <li>
+                  The student's login should be disabled immediately by the backend.
+                </li>
+                <li>
+                  Uploaded PDFs and submission records are retained for six calendar months.
+                </li>
+                <li>
+                  After six months, the student's account, PDFs and submission records are scheduled for permanent deletion.
+                </li>
+              </ul>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                className="cancel-button"
+                onClick={() => setGraduateTarget(null)}
+                disabled={graduationLoading}
+              >
+                Cancel
+              </button>
+
+              <button
+                className="graduate-confirm-button"
+                onClick={graduateStudent}
+                disabled={graduationLoading}
+              >
+                {graduationLoading
+                  ? "Processing…"
+                  : "Confirm Graduation"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
+        <div className="sidebar-brand">
+          <div className="brand-mark">
+            <ShieldCheck size={21} />
+          </div>
+
+          <span>SubmitFlow</span>
+
+          <button
+            className="mobile-close"
+            onClick={() => setMenuOpen(false)}
+          >
+            <X size={19} />
           </button>
-        )}
+        </div>
 
-        <button onClick={() => setPage("submissions")}>
-          ▤ My Submissions
-        </button>
+        <div className="sidebar-section-label">WORKSPACE</div>
+
+        <nav className="sidebar-nav">
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              className={`nav-item ${page === id ? "active" : ""}`}
+              onClick={() => {
+                setPage(id);
+                setMenuOpen(false);
+              }}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+
+              {page === id && <span className="nav-indicator" />}
+            </button>
+          ))}
+        </nav>
 
         <div className="sidebar-bottom">
-          <strong>{user.name}</strong>
-          <span>{isAdmin ? "Administrator" : "Student"}</span>
+          <div className="sidebar-user">
+            <div className="avatar">
+              {getUserName(user).charAt(0).toUpperCase()}
+            </div>
+
+            <div className="user-details">
+              <strong>{getUserName(user)}</strong>
+              <span>{user.role || "Student"}</span>
+            </div>
+          </div>
+
           <button className="logout-button" onClick={logout}>
-            Logout
+            <LogOut size={18} />
+            <span>Sign out</span>
           </button>
         </div>
       </aside>
 
+      {menuOpen && (
+        <button
+          className="sidebar-scrim"
+          aria-label="Close navigation"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
+
       <main className="main-content">
         <header className="topbar">
-          <div>
-            <span>WORKSPACE</span>
-            <h2>{isAdmin ? "Admin Dashboard" : "Student Dashboard"}</h2>
+          <div className="topbar-left">
+            <button
+              className="menu-button"
+              onClick={() => setMenuOpen(true)}
+            >
+              <Menu size={21} />
+            </button>
+
+            <div>
+              <div className="breadcrumb">
+                Workspace <span>/</span>{" "}
+                {navItems.find((item) => item.id === page)?.label || "Dashboard"}
+              </div>
+
+              <div className="date-label">
+                <CalendarDays size={14} />
+                {new Date().toLocaleDateString("en-IN", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric"
+                })}
+              </div>
+            </div>
           </div>
-          <span className="role-badge">
-            {isAdmin ? "ADMIN" : "STUDENT"}
-          </span>
+
+          <div className="topbar-right">
+            <span className="role-chip">
+              {isAdmin ? "Administrator" : "Student"}
+            </span>
+
+            <div className="topbar-avatar">
+              {getUserName(user).charAt(0).toUpperCase()}
+            </div>
+          </div>
         </header>
 
-        {error && <div className="alert error">{error}</div>}
-        {message && <div className="alert success">{message}</div>}
+        {(error || success) && (
+          <div className={`alert ${error ? "error" : "success"}`}>
+            {error
+              ? <AlertCircle size={17} />
+              : <CheckCircle2 size={17} />}
+
+            {error || success}
+
+            <button
+              onClick={() => {
+                setError("");
+                setSuccess("");
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
 
         {page === "dashboard" && (
-          <>
-            <h1>Welcome, {user.name}</h1>
-            <p>Here is your SubmitFlow workspace.</p>
+          <section>
+            <div className="welcome-panel">
+              <div>
+                <span className="light-eyebrow">YOUR WORKSPACE</span>
+
+                <h1>
+                  Good day, {getUserName(user).split(" ")[0]}.
+                </h1>
+
+                <p>
+                  Here's an overview of your academic submission activity.
+                </p>
+              </div>
+
+              <div className="welcome-icon">
+                <FileCheck2 size={38} />
+              </div>
+            </div>
 
             <div className="stats-grid">
-              <div className="stat-card">
-                <span>{isAdmin ? "Total Students" : "Available Assignments"}</span>
-                <h2>{isAdmin ? students.length : assignments.length}</h2>
-              </div>
+              {stats.map(({ label, value, icon: Icon, tone }) => (
+                <div className="stat-card" key={label}>
+                  <div className={`stat-icon ${tone}`}>
+                    <Icon size={20} />
+                  </div>
 
-              <div className="stat-card">
-                <span>{isAdmin ? "All Submissions" : "My Submissions"}</span>
-                <h2>{submissions.length}</h2>
-              </div>
-
-              <div className="stat-card">
-                <span>{isAdmin ? "Active Assignments" : "Account Status"}</span>
-                <h2>{isAdmin ? assignments.length : "Active"}</h2>
-              </div>
+                  <div className="stat-label">{label}</div>
+                  <div className="stat-value">{value}</div>
+                </div>
+              ))}
             </div>
 
-            <div className="panel">
-              <h2>Quick Information</h2>
-              <p>Name: {user.name}</p>
-              <p>Email: {user.email}</p>
-              <p>Role: {user.role}</p>
-              {user.studentId && <p>Student ID: {user.studentId}</p>}
+            <div className="content-grid">
+              <section className="panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Recent submissions</h2>
+                    <p>Latest activity in your workspace</p>
+                  </div>
+
+                  <button
+                    className="text-button"
+                    onClick={() => setPage("submissions")}
+                  >
+                    View all
+                  </button>
+                </div>
+
+                <SubmissionTable
+                  submissions={submissions.slice(0, 5)}
+                  isAdmin={isAdmin}
+                  onDownload={downloadSubmission}
+                  onStatusChange={updateSubmissionStatus}
+                />
+              </section>
+
+              <section className="panel quick-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Quick access</h2>
+                    <p>Jump to a workspace section</p>
+                  </div>
+                </div>
+
+                <button
+                  className="quick-action"
+                  onClick={() => setPage("assignments")}
+                >
+                  <span className="quick-icon">
+                    <BookOpen size={18} />
+                  </span>
+
+                  <span>
+                    <strong>Assignments</strong>
+                    <small>View available tasks</small>
+                  </span>
+
+                  <span className="quick-arrow">↗</span>
+                </button>
+
+                <button
+                  className="quick-action"
+                  onClick={() => setPage("submissions")}
+                >
+                  <span className="quick-icon">
+                    <Upload size={18} />
+                  </span>
+
+                  <span>
+                    <strong>Submissions</strong>
+                    <small>Upload and track PDFs</small>
+                  </span>
+
+                  <span className="quick-arrow">↗</span>
+                </button>
+
+                {isAdmin && (
+                  <button
+                    className="quick-action"
+                    onClick={() => setPage("students")}
+                  >
+                    <span className="quick-icon">
+                      <Users size={18} />
+                    </span>
+
+                    <span>
+                      <strong>Students</strong>
+                      <small>Manage student accounts</small>
+                    </span>
+
+                    <span className="quick-arrow">↗</span>
+                  </button>
+                )}
+              </section>
             </div>
-          </>
+          </section>
         )}
 
         {page === "students" && isAdmin && (
-          <section className="panel">
-            <h1>Manage Students</h1>
-
-            <form className="form-grid" onSubmit={createStudent}>
-              <input
-                placeholder="Student Name"
-                value={studentForm.name}
-                onChange={(e) => setStudentForm({
-                  ...studentForm, name: e.target.value
-                })}
-                required
-              />
-
-              <input
-                type="email"
-                placeholder="Student Email"
-                value={studentForm.email}
-                onChange={(e) => setStudentForm({
-                  ...studentForm, email: e.target.value
-                })}
-                required
-              />
-
-              <input
-                placeholder="Student ID"
-                value={studentForm.studentId}
-                onChange={(e) => setStudentForm({
-                  ...studentForm, studentId: e.target.value
-                })}
-                required
-              />
-
-              <input
-                type="password"
-                placeholder="Temporary Password (minimum 8 characters)"
-                value={studentForm.password}
-                onChange={(e) => setStudentForm({
-                  ...studentForm, password: e.target.value
-                })}
-                minLength="8"
-                required
-              />
-
-              <button className="primary-button">
-                Create Student Account
-              </button>
-            </form>
-
-            <h2>Registered Students ({students.length})</h2>
-
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Student ID</th>
-                    <th>Email</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {students.map((student) => (
-                    <tr key={student._id}>
-                      <td>{student.name}</td>
-                      <td>{student.studentId}</td>
-                      <td>{student.email}</td>
-                      <td>{student.active ? "Active" : "Disabled"}</td>
-                      <td>
-                        <button
-                          className="small-button"
-                          onClick={() => updateStudent(student)}
-                        >
-                          {student.active ? "Disable" : "Activate"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <section>
+            <div className="page-heading">
+              <div>
+                <span className="eyebrow">ADMINISTRATION</span>
+                <h1>Student management</h1>
+                <p>
+                  Create accounts and manage student graduation status.
+                </p>
+              </div>
             </div>
+
+            <section className="panel form-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Add a student</h2>
+                  <p>Create a new student login account.</p>
+                </div>
+
+                <div className="panel-heading-icon">
+                  <Plus size={19} />
+                </div>
+              </div>
+
+              <form className="form-grid" onSubmit={createStudent}>
+                <label className="form-field">
+                  <span>Student name</span>
+
+                  <input
+                    required
+                    value={studentData.name}
+                    onChange={(e) =>
+                      setStudentData({
+                        ...studentData,
+                        name: e.target.value
+                      })
+                    }
+                    placeholder="Full name"
+                  />
+                </label>
+
+                <label className="form-field">
+                  <span>Student ID</span>
+
+                  <input
+                    required
+                    value={studentData.studentId}
+                    onChange={(e) =>
+                      setStudentData({
+                        ...studentData,
+                        studentId: e.target.value
+                      })
+                    }
+                    placeholder="e.g. IT2026001"
+                  />
+                </label>
+
+                <label className="form-field">
+                  <span>Email address</span>
+
+                  <input
+                    type="email"
+                    required
+                    value={studentData.email}
+                    onChange={(e) =>
+                      setStudentData({
+                        ...studentData,
+                        email: e.target.value
+                      })
+                    }
+                    placeholder="student@example.com"
+                  />
+                </label>
+
+                <label className="form-field">
+                  <span>Temporary password</span>
+
+                  <input
+                    type="password"
+                    required
+                    minLength="6"
+                    value={studentData.password}
+                    onChange={(e) =>
+                      setStudentData({
+                        ...studentData,
+                        password: e.target.value
+                      })
+                    }
+                    placeholder="At least 6 characters"
+                  />
+                </label>
+
+                <div className="form-actions">
+                  <button className="primary-button">
+                    <Plus size={17} />
+                    Create student
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Registered students</h2>
+                  <p>{students.length} student accounts</p>
+                </div>
+
+                <SearchInput
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Search students…"
+                />
+              </div>
+
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Student</th>
+                      <th>Student ID</th>
+                      <th>Email</th>
+                      <th>Status</th>
+                      <th>Graduation / retention</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {filteredStudents.length ? (
+                      filteredStudents.map((student) => {
+                        const graduated = Boolean(
+                          student.graduatedAt ||
+                          student.status === "graduated"
+                        );
+
+                        const inactive =
+                          student.status === "inactive" ||
+                          student.isActive === false;
+
+                        return (
+                          <tr key={student._id}>
+                            <td>
+                              <div className="table-person">
+                                <div className="mini-avatar">
+                                  {getUserName(student).charAt(0).toUpperCase()}
+                                </div>
+
+                                <div>
+                                  <strong>{getUserName(student)}</strong>
+                                  <span className="table-subtext">
+                                    Student
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td>
+                              {student.studentId || student.rollNumber || "—"}
+                            </td>
+
+                            <td>{student.email || "—"}</td>
+
+                            <td>
+                              <StatusBadge
+                                status={
+                                  graduated
+                                    ? "graduated"
+                                    : inactive
+                                      ? "inactive"
+                                      : "active"
+                                }
+                              />
+                            </td>
+
+                            <td>
+                              {graduated ? (
+                                <div className="graduation-details">
+                                  <strong>
+                                    Graduated: {formatDate(student.graduatedAt)}
+                                  </strong>
+
+                                  <span>
+                                    {getGraduationCountdown(student.retentionDeleteAt)}
+                                  </span>
+
+                                  <small>
+                                    Scheduled deletion:{" "}
+                                    {formatDate(student.retentionDeleteAt)}
+                                  </small>
+                                </div>
+                              ) : (
+                                <span className="muted">Not graduated</span>
+                              )}
+                            </td>
+
+                            <td>
+                              <div className="student-actions">
+                                {graduated ? (
+                                  <span className="graduated-label">
+                                    Completed
+                                  </span>
+                                ) : (
+                                  <>
+                                    <button
+                                      className="small-button"
+                                      onClick={() => toggleStudentStatus(student)}
+                                    >
+                                      {inactive ? "Activate" : "Deactivate"}
+                                    </button>
+
+                                    <button
+                                      className="graduate-button"
+                                      onClick={() => setGraduateTarget(student)}
+                                    >
+                                      <GraduationCap size={15} />
+                                      Graduate
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <EmptyRow colSpan={6}>
+                        No students match your search.
+                      </EmptyRow>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </section>
         )}
 
-        {page === "create-assignment" && isAdmin && (
-          <section className="panel">
-            <h1>Create Assignment</h1>
+        {page === "assignments" && (
+          <section>
+            <div className="page-heading">
+              <div>
+                <span className="eyebrow">ACADEMIC WORK</span>
+                <h1>Assignments</h1>
+                <p>
+                  Browse assignments and their submission deadlines.
+                </p>
+              </div>
+            </div>
 
-            <form className="form-grid" onSubmit={createAssignment}>
-              <input
-                placeholder="Assignment Title"
-                value={assignmentForm.title}
-                onChange={(e) => setAssignmentForm({
-                  ...assignmentForm, title: e.target.value
-                })}
-                required
-              />
+            {isAdmin && (
+              <section className="panel form-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Create assignment</h2>
+                    <p>Publish a task for students.</p>
+                  </div>
+                </div>
 
-              <textarea
-                placeholder="Assignment Description"
-                value={assignmentForm.description}
-                onChange={(e) => setAssignmentForm({
-                  ...assignmentForm, description: e.target.value
-                })}
-              />
+                <form
+                  className="form-grid single-column"
+                  onSubmit={createAssignment}
+                >
+                  <label className="form-field">
+                    <span>Assignment title</span>
 
-             <label className="form-label">Submission Deadline</label>
+                    <input
+                      required
+                      value={assignmentData.title}
+                      onChange={(e) =>
+                        setAssignmentData({
+                          ...assignmentData,
+                          title: e.target.value
+                        })
+                      }
+                      placeholder="Enter assignment title"
+                    />
+                  </label>
 
-<input
-  type="date"
-  className="form-input"
-  value={assignmentForm.deadline}
-  min={minData}
-  onChange={(e) =>
-    setAssignmentForm({
-      ...assignmentForm,
-      deadline: e.target.value,
-    })
-  }
-  required
-/>
+                  <label className="form-field">
+                    <span>Description</span>
 
-              <button className="primary-button">
-                Publish Assignment
-              </button>
-            </form>
-          </section>
-        )}
+                    <textarea
+                      rows="3"
+                      value={assignmentData.description}
+                      onChange={(e) =>
+                        setAssignmentData({
+                          ...assignmentData,
+                          description: e.target.value
+                        })
+                      }
+                      placeholder="Describe the task…"
+                    />
+                  </label>
 
-        {page === "submit" && !isAdmin && (
-          <section className="panel">
-            <h1>Submit Your Assignment</h1>
+                  <label className="form-field">
+                    <span>Deadline</span>
 
-            <form className="form-grid" onSubmit={submitAssignment}>
-              <label>Select Assignment</label>
-              <select
-                value={selectedAssignment}
-                onChange={(e) => setSelectedAssignment(e.target.value)}
-                required
-              >
-                <option value="">Choose assignment</option>
-                {assignments.map((a) => (
-                  <option key={a._id} value={a._id}>
-                    {a.title} — Deadline: {new Date(a.deadline).toLocaleString()}
-                  </option>
-                ))}
-              </select>
+                    <input
+                      type="datetime-local"
+                      min={getLocalDateTime()}
+                      value={assignmentData.deadline}
+                      onChange={(e) =>
+                        setAssignmentData({
+                          ...assignmentData,
+                          deadline: e.target.value
+                        })
+                      }
+                    />
+                  </label>
 
-              <label>Description</label>
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Enter your description"
-              />
+                  <div className="form-actions">
+                    <button className="primary-button">
+                      <Plus size={17} />
+                      Publish assignment
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
 
-              <label>Upload PDF (maximum 10 MB)</label>
-              <input
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={(e) => setSelectedFile(e.target.files[0])}
-                required
-              />
+            <div className="assignment-grid">
+              {assignments.length ? (
+                assignments.map((assignment) => (
+                  <article className="assignment-card" key={assignment._id}>
+                    <div className="assignment-icon">
+                      <BookOpen size={22} />
+                    </div>
 
-              {selectedFile && (
-                <p>Selected: {selectedFile.name}</p>
+                    <StatusBadge status={assignment.status || "active"} />
+
+                    <h3>{assignment.title}</h3>
+
+                    <p>
+                      {assignment.description || "No description provided."}
+                    </p>
+
+                    <div className="deadline">
+                      <CalendarDays size={15} />
+                      Deadline: {formatDate(assignment.deadline)}
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <div className="panel empty-state">
+                  No assignments are available yet.
+                </div>
               )}
-
-              <button className="primary-button">
-                Submit Assignment
-              </button>
-            </form>
+            </div>
           </section>
         )}
 
         {page === "submissions" && (
-          <section className="panel">
-            <h1>{isAdmin ? "All Student Submissions" : "My Submissions"}</h1>
-
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    {isAdmin && <th>Student</th>}
-                    <th>Assignment</th>
-                    <th>Uploaded File</th>
-                    <th>Submitted At</th>
-                    <th>Status</th>
-                    <th>Download</th>
-                    {isAdmin && <th>Review</th>}
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {submissions.map((s) => (
-                    <tr key={s._id}>
-                      {isAdmin && (
-                        <td>
-                          {s.student?.name}
-                          <br />
-                          <small>{s.student?.studentId}</small>
-                        </td>
-                      )}
-
-                      <td>{s.assignment?.title || s.title}</td>
-                      <td>{s.originalFileName || "No file"}</td>
-                      <td>{new Date(s.createdAt).toLocaleString()}</td>
-                      <td>{s.status}</td>
-
-                      <td>
-                        {s.filePath && (
-                          <button
-                            className="small-button"
-                            onClick={() => downloadFile(
-                              s._id,
-                              s.originalFileName
-                            )}
-                          >
-                            Download
-                          </button>
-                        )}
-                      </td>
-
-                      {isAdmin && (
-                        <td>
-                          <select
-                            value={s.status}
-                            onChange={(e) => updateSubmission(
-                              s._id, e.target.value
-                            )}
-                          >
-                            <option>Submitted</option>
-                            <option>Reviewed</option>
-                            <option>Rejected</option>
-                          </select>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-
-                  {submissions.length === 0 && (
-                    <tr>
-                      <td colSpan={isAdmin ? 7 : 5}>
-                        No submissions found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+          <section>
+            <div className="page-heading">
+              <div>
+                <span className="eyebrow">DOCUMENT CENTER</span>
+                <h1>Submissions</h1>
+                <p>
+                  Upload PDF work and track review status.
+                </p>
+              </div>
             </div>
+
+            {!isAdmin && (
+              <section className="panel form-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Submit your assignment</h2>
+                    <p>Upload your completed work as a PDF.</p>
+                  </div>
+
+                  <div className="panel-heading-icon">
+                    <Upload size={19} />
+                  </div>
+                </div>
+
+                <form
+                  className="form-grid single-column"
+                  onSubmit={submitPdf}
+                >
+                  <label className="form-field">
+                    <span>Select assignment</span>
+
+                    <select
+                      required
+                      value={submissionData.assignmentId}
+                      onChange={(e) =>
+                        setSubmissionData({
+                          ...submissionData,
+                          assignmentId: e.target.value
+                        })
+                      }
+                    >
+                      <option value="">Choose an assignment</option>
+
+                      {assignments.map((assignment) => (
+                        <option
+                          value={assignment._id}
+                          key={assignment._id}
+                        >
+                          {assignment.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="upload-area">
+                    <Upload size={24} />
+                    <strong>Choose a PDF file</strong>
+                    <span>PDF format only</span>
+
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      required
+                      onChange={(e) =>
+                        setSubmissionData({
+                          ...submissionData,
+                          file: e.target.files?.[0] || null
+                        })
+                      }
+                    />
+
+                    {submissionData.file && (
+                      <span className="selected-file">
+                        {submissionData.file.name}
+                      </span>
+                    )}
+                  </label>
+
+                  <div className="form-actions">
+                    <button
+                      className="primary-button"
+                      disabled={
+                        !submissionData.assignmentId ||
+                        !submissionData.file
+                      }
+                    >
+                      <Upload size={17} />
+                      Submit PDF
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
+
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>{isAdmin ? "All submissions" : "My submissions"}</h2>
+                  <p>{filteredSubmissions.length} submission records</p>
+                </div>
+
+                <SearchInput
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Search submissions…"
+                />
+              </div>
+
+              <SubmissionTable
+                submissions={filteredSubmissions}
+                isAdmin={isAdmin}
+                onDownload={downloadSubmission}
+                onStatusChange={updateSubmissionStatus}
+              />
+            </section>
           </section>
         )}
+
+        {loading && (
+          <div className="loading-note">
+            <span className="loader small-loader" />
+            Updating data…
+          </div>
+        )}
+
+        <footer className="app-footer">
+          © {new Date().getFullYear()} SubmitFlow · Academic submission management
+        </footer>
       </main>
+    </div>
+  );
+}
+
+function SearchInput({ value, onChange, placeholder }) {
+  return (
+    <div className="search-box">
+      <Search size={16} />
+
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+      />
+    </div>
+  );
+}
+
+function SubmissionTable({
+  submissions,
+  isAdmin,
+  onDownload,
+  onStatusChange
+}) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {isAdmin && <th>Student</th>}
+            <th>Assignment</th>
+            <th>File</th>
+            <th>Submitted</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {submissions.length ? (
+            submissions.map((submission) => (
+              <tr key={submission._id}>
+                {isAdmin && (
+                  <td>
+                    <div className="table-person">
+                      <div className="mini-avatar">
+                        {String(
+                          submission.student?.name ||
+                          submission.studentName ||
+                          "S"
+                        ).charAt(0).toUpperCase()}
+                      </div>
+
+                      <div>
+                        <strong>
+                          {submission.student?.name ||
+                            submission.studentName ||
+                            "Student"}
+                        </strong>
+
+                        <span className="table-subtext">
+                          {submission.student?.email || ""}
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                )}
+
+                <td>
+                  {submission.assignment?.title ||
+                    submission.assignmentTitle ||
+                    "Assignment"}
+                </td>
+
+                <td className="file-cell">
+                  <FileText size={16} />
+                  {submission.fileName ||
+                    submission.originalName ||
+                    "PDF document"}
+                </td>
+
+                <td>
+                  {formatDate(
+                    submission.createdAt || submission.submittedAt
+                  )}
+                </td>
+
+                <td>
+                  {isAdmin ? (
+                    <select
+                      className="status-select"
+                      value={submission.status || "pending"}
+                      onChange={(e) =>
+                        onStatusChange(submission._id, e.target.value)
+                      }
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="reviewed">Reviewed</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                  ) : (
+                    <StatusBadge status={submission.status} />
+                  )}
+                </td>
+
+                <td>
+                  <button
+                    className="download-button"
+                    onClick={() => onDownload(submission)}
+                  >
+                    <Download size={15} />
+                    Download
+                  </button>
+                </td>
+              </tr>
+            ))
+          ) : (
+            <EmptyRow colSpan={isAdmin ? 6 : 5}>
+              No submissions found.
+            </EmptyRow>
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }
