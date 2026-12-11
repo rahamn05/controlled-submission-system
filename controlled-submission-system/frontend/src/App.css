@@ -1347,3 +1347,424 @@ tbody tr:last-child td {
     padding: 0 20px 20px;
   }
 }
+/* =====================================
+   SUBMITFLOW PREMIUM ANIMATIONS
+===================================== */
+
+/* Smooth page entrance */
+.page-transition {
+  animation: pageEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+    filter: blur(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+/* Dashboard welcome animation */
+.welcome-panel {
+  animation: welcomeEnter 0.65s ease both;
+}
+
+@keyframes welcomeEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Staggered statistics */
+.stat-card {
+  animation: cardEnter 0.5s ease both;
+  transition:
+    transform 0.3s ease,
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.stat-card:nth-child(1) {
+  animation-delay: 0.08s;
+}
+
+.stat-card:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.stat-card:nth-child(3) {
+  animation-delay: 0.22s;
+}
+
+.stat-card:nth-child(4) {
+  animation-delay: 0.29s;
+}
+
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Card hover effects */
+.stat-card:hover,
+.assignment-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 12px 30px rgba(25, 55, 90, 0.09);
+  border-color: #d4e2f2;
+}
+
+.assignment-card {
+  transition:
+    transform 0.3s ease,
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+}
+
+/* Panel entrance */
+.panel {
+  animation: panelEnter 0.55s ease both;
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Navigation animation */
+.nav-item {
+  transition:
+    background 0.25s ease,
+    color 0.25s ease,
+    transform 0.25s ease;
+}
+
+.nav-item:hover {
+  transform: translateX(4px);
+}
+
+/* Button interaction */
+button {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.primary-button:hover,
+.graduate-confirm-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 7px 16px rgba(40, 91, 150, 0.18);
+}
+
+.primary-button:active,
+.graduate-confirm-button:active {
+  transform: scale(0.97);
+}
+
+/* Quick access animation */
+.quick-action {
+  transition:
+    background 0.25s ease,
+    padding 0.25s ease;
+}
+
+.quick-action:hover {
+  background: #f8faff;
+  padding-left: 10px;
+}
+
+.quick-arrow {
+  transition: transform 0.25s ease;
+}
+
+.quick-action:hover .quick-arrow {
+  transform: translate(3px, -3px);
+}
+
+/* Graduation modal animation */
+.modal-overlay {
+  animation: overlayEnter 0.2s ease both;
+}
+
+.graduation-modal {
+  animation: modalEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes overlayEnter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Login animation */
+.login-card {
+  animation: loginEnter 0.65s ease both;
+}
+
+@keyframes loginEnter {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Respect accessibility preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* =====================================
+   SUBMITFLOW SEPARATE PROFILE PAGE
+===================================== */
+
+.profile-trigger {
+  border: 0;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.profile-trigger:hover {
+  transform: scale(1.08);
+  box-shadow: 0 5px 14px rgba(40, 91, 150, 0.16);
+}
+
+.profile-page {
+  min-height: 100vh;
+  background: #f5f7fb;
+  animation: pageEnter 0.4s ease both;
+}
+
+.profile-page-header {
+  height: 76px;
+  padding: 0 6%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  border-bottom: 1px solid #e8edf4;
+}
+
+.profile-page-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #142b4a;
+  font: 800 19px "Plus Jakarta Sans", sans-serif;
+}
+
+.profile-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 15px;
+  border: 1px solid #dfe6ef;
+  border-radius: 9px;
+  background: #fff;
+  color: #285b96;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.profile-back-button:hover {
+  background: #edf4fc;
+}
+
+.profile-page-content {
+  width: min(100% - 36px, 950px);
+  margin: 45px auto;
+}
+
+.profile-page-heading {
+  margin-bottom: 25px;
+}
+
+.profile-page-heading h1 {
+  font-size: 29px;
+  margin: 0 0 7px;
+  color: #17243a;
+}
+
+.profile-page-heading p {
+  font-size: 13px;
+  color: #7b8798;
+}
+
+.profile-main-card {
+  background: #fff;
+  border: 1px solid #e8edf4;
+  border-radius: 16px;
+  padding: 30px;
+  box-shadow: 0 8px 30px rgba(25, 55, 90, 0.04);
+  animation: cardEnter 0.5s ease both;
+}
+
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 19px;
+  padding-bottom: 27px;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.profile-avatar-large {
+  width: 78px;
+  height: 78px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #285b96, #18395f);
+  color: #fff;
+  font: 800 30px "Plus Jakarta Sans", sans-serif;
+}
+
+.profile-identity h2 {
+  font-size: 20px;
+  margin: 0 0 6px;
+}
+
+.profile-identity p {
+  color: #7b8798;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.profile-section-title {
+  margin: 27px 0 18px;
+}
+
+.profile-section-title h3 {
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+
+.profile-section-title p {
+  font-size: 11px;
+  color: #8793a3;
+}
+
+.profile-information-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.profile-information-item {
+  padding: 17px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  background: #fbfcfe;
+  min-width: 0;
+}
+
+.profile-information-item span {
+  display: block;
+  font-size: 11px;
+  color: #8793a3;
+  margin-bottom: 8px;
+}
+
+.profile-information-item strong {
+  display: block;
+  font-size: 13px;
+  color: #34445b;
+  overflow-wrap: anywhere;
+}
+
+.profile-bottom {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 25px;
+  padding-top: 20px;
+  border-top: 1px solid #edf0f5;
+}
+
+@media (max-width: 600px) {
+  .profile-page-header {
+    padding: 0 16px;
+  }
+
+  .profile-page-brand {
+    font-size: 16px;
+  }
+
+  .profile-back-button {
+    padding: 9px;
+    font-size: 11px;
+  }
+
+  .profile-page-content {
+    margin: 28px auto;
+  }
+
+  .profile-main-card {
+    padding: 19px;
+  }
+
+  .profile-information-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-identity {
+    gap: 13px;
+  }
+
+  .profile-avatar-large {
+    width: 60px;
+    height: 60px;
+    font-size: 23px;
+  }
+}

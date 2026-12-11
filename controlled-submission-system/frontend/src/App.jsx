@@ -1,5 +1,9 @@
 import React from "react";
 import {
+  useNavigate,
+  useLocation
+} from "react-router-dom";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -96,6 +100,8 @@ function EmptyRow({ colSpan, children = "No records found." }) {
 }
 
 function App() {
+  const navigate = useNavigate();
+const location = useLocation();
   const [token, setToken] = useState(
     () => localStorage.getItem(TOKEN_KEY) || ""
   );
@@ -106,6 +112,29 @@ function App() {
   );
 
   const [page, setPage] = useState("dashboard");
+  // Navigate between sections using browser history
+const navigatePage = (nextPage) => {
+  if (nextPage === page) return;
+
+  const currentUrl =
+    window.location.pathname +
+    window.location.search +
+    window.location.hash;
+
+  window.history.pushState(
+    { submitflow: true, page: nextPage },
+    "",
+    currentUrl
+  );
+
+  setPage(nextPage);
+  setMenuOpen(false);
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth"
+  });
+};
   const [menuOpen, setMenuOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -307,7 +336,13 @@ function App() {
 
       setToken(receivedToken);
       setUser(receivedUser);
-      setPage("dashboard");
+window.history.replaceState(
+  { submitflow: true, page: "dashboard" },
+  "",
+  window.location.pathname + window.location.search + window.location.hash
+);
+
+setPage("dashboard");
 
       setLoginData({
         email: "",
@@ -332,7 +367,13 @@ function App() {
     setAssignments([]);
     setSubmissions([]);
 
-    setPage("dashboard");
+ window.history.replaceState(
+  null,
+  "",
+  window.location.pathname + window.location.search + window.location.hash
+);
+
+setPage("dashboard");
   };
 
   const createStudent = async (event) => {
@@ -687,6 +728,154 @@ function App() {
       </div>
     );
   }
+  // Separate profile page
+  if (location.pathname === "/profile") {
+    const goBack = () => {
+      if (location.state?.from) {
+        navigate(-1);
+      } else {
+        navigate("/");
+      }
+    };
+
+    return (
+      <div className="profile-page">
+        <header className="profile-page-header">
+          <div className="profile-page-brand">
+            <div className="brand-mark">
+              <ShieldCheck size={21} />
+            </div>
+            <span>SubmitFlow</span>
+          </div>
+
+          <button
+            className="profile-back-button"
+            onClick={goBack}
+          >
+            <LayoutDashboard size={17} />
+            Back to Dashboard
+          </button>
+        </header>
+
+        <main className="profile-page-content">
+          <div className="profile-page-heading">
+            <span className="eyebrow">ACCOUNT SETTINGS</span>
+            <h1>My Profile</h1>
+            <p>View your personal and account information.</p>
+          </div>
+
+          <section className="profile-main-card">
+            <div className="profile-identity">
+              <div className="profile-avatar-large">
+                {getUserName(user).charAt(0).toUpperCase()}
+              </div>
+
+              <div>
+                <h2>{getUserName(user)}</h2>
+                <p>{user.email || "Email unavailable"}</p>
+                <StatusBadge
+                  status={
+                    user.status ||
+                    (user.isActive === false ? "inactive" : "active")
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="profile-section-title">
+              <h3>Personal Information</h3>
+              <p>Your registered account details</p>
+            </div>
+
+            <div className="profile-information-grid">
+              <div className="profile-information-item">
+                <span>Full Name</span>
+                <strong>{getUserName(user)}</strong>
+              </div>
+
+              <div className="profile-information-item">
+                <span>Email Address</span>
+                <strong>{user.email || "Not available"}</strong>
+              </div>
+
+              <div className="profile-information-item">
+                <span>Account Role</span>
+                <strong>
+                  {isAdmin ? "Administrator" : "Student"}
+                </strong>
+              </div>
+
+              {user.studentId && (
+                <div className="profile-information-item">
+                  <span>Student ID</span>
+                  <strong>{user.studentId}</strong>
+                </div>
+              )}
+
+              {user.rollNumber && (
+                <div className="profile-information-item">
+                  <span>Roll Number</span>
+                  <strong>{user.rollNumber}</strong>
+                </div>
+              )}
+
+              {user.department && (
+                <div className="profile-information-item">
+                  <span>Department</span>
+                  <strong>{user.department}</strong>
+                </div>
+              )}
+
+              {user.phone && (
+                <div className="profile-information-item">
+                  <span>Phone Number</span>
+                  <strong>{user.phone}</strong>
+                </div>
+              )}
+
+              {user.createdAt && (
+                <div className="profile-information-item">
+                  <span>Account Created</span>
+                  <strong>{formatDate(user.createdAt)}</strong>
+                </div>
+              )}
+
+              {user.lastLoginAt && (
+                <div className="profile-information-item">
+                  <span>Last Login</span>
+                  <strong>{formatDate(user.lastLoginAt)}</strong>
+                </div>
+              )}
+
+              {user.graduatedAt && (
+                <>
+                  <div className="profile-information-item">
+                    <span>Graduation Date</span>
+                    <strong>{formatDate(user.graduatedAt)}</strong>
+                  </div>
+
+                  <div className="profile-information-item">
+                    <span>Scheduled Data Deletion</span>
+                    <strong>{formatDate(user.retentionDeleteAt)}</strong>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="profile-bottom">
+              <button
+                className="primary-button"
+                onClick={goBack}
+              >
+                <LayoutDashboard size={17} />
+                Return to Dashboard
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   const navItems = [
     {
@@ -875,9 +1064,19 @@ function App() {
               {isAdmin ? "Administrator" : "Student"}
             </span>
 
-            <div className="topbar-avatar">
-              {getUserName(user).charAt(0).toUpperCase()}
-            </div>
+            <button
+  type="button"
+  className="topbar-avatar profile-trigger"
+  onClick={() =>
+    navigate("/profile", {
+      state: { from: location.pathname }
+    })
+  }
+  title="My Profile"
+  aria-label="Open My Profile"
+>
+  {getUserName(user).charAt(0).toUpperCase()}
+</button>
           </div>
         </header>
 
@@ -899,7 +1098,7 @@ function App() {
             </button>
           </div>
         )}
-
+<div key={page} className="page-transition">
         {page === "dashboard" && (
           <section>
             <div className="welcome-panel">
@@ -1488,7 +1687,7 @@ function App() {
             </section>
           </section>
         )}
-
+</div>
         {loading && (
           <div className="loading-note">
             <span className="loader small-loader" />
