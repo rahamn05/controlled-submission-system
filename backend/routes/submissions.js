@@ -4,7 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 
-const Submission = require("../models/Submission");
+const Submission = require("../models/submission");
 const Assignment = require("../models/Assignment");
 const { protect, adminOnly } = require("../middleware/auth");
 
@@ -43,6 +43,39 @@ const upload = multer({
 });
 
 router.use(protect);
+
+// Admin views submissions for one specific assignment
+router.get("/assignment/:assignmentId", adminOnly, async (req, res) => {
+  try {
+    const assignment = await Assignment.findById(
+      req.params.assignmentId
+    );
+
+    if (!assignment) {
+      return res.status(404).json({
+        message: "Assignment not found"
+      });
+    }
+
+    const submissions = await Submission.find({
+      assignment: assignment._id
+    })
+      .populate("student", "name email studentId")
+      .populate("assignment", "title deadline")
+      .sort({ createdAt: -1 });
+
+    res.json({
+      assignment,
+      submissions
+    });
+  } catch (error) {
+    console.error("Assignment submissions error:", error);
+
+    res.status(500).json({
+      message: "Could not load assignment submissions"
+    });
+  }
+});
 
 async function removeUploadedFile(filePath) {
   if (!filePath) return;

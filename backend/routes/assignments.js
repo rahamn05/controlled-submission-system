@@ -15,7 +15,10 @@ router.get("/", async (req, res) => {
 
     res.json(assignments);
   } catch (error) {
-    res.status(500).json({ message: "Could not load assignments" });
+    console.error("Load assignments error:", error);
+    res.status(500).json({
+      message: "Could not load assignments"
+    });
   }
 });
 
@@ -23,37 +26,98 @@ router.get("/", async (req, res) => {
 router.post("/", adminOnly, async (req, res) => {
   try {
     const { title, description, deadline } = req.body;
+    const selectedDeadline = new Date(deadline);
 
-  const today = new Date();
-today.setHours(0, 0, 0, 0);
+    if (
+      !title?.trim() ||
+      !deadline ||
+      Number.isNaN(selectedDeadline.getTime())
+    ) {
+      return res.status(400).json({
+        message: "Please enter a title and valid deadline."
+      });
+    }
 
-const selectedDeadline = new Date(`${deadline}T00:00:00`);
-
-if (
-  !title ||
-  !deadline ||
-  Number.isNaN(selectedDeadline.getTime()) ||
-  selectedDeadline < today
-) {
-  return res.status(400).json({
-    message: "Please enter a title and select today or a future deadline."
-  });
-}
+    if (selectedDeadline < new Date()) {
+      return res.status(400).json({
+        message: "Please select a future deadline."
+      });
+    }
 
     const assignment = await Assignment.create({
-      title,
-      description,
-      deadline: new Date(deadline),
+      title: title.trim(),
+      description: description || "",
+      deadline: selectedDeadline,
       createdBy: req.user._id
     });
 
     res.status(201).json(assignment);
   } catch (error) {
-    res.status(500).json({ message: "Could not create assignment" });
+    console.error("Create assignment error:", error);
+    res.status(500).json({
+      message: "Could not create assignment"
+    });
   }
 });
 
-// Admin deactivates an assignment
+// Admin edits an assignment and its deadline
+router.patch("/:id", adminOnly, async (req, res) => {
+  try {
+    const { title, description, deadline } = req.body;
+
+    const updates = {};
+
+    if (typeof title === "string") {
+      if (!title.trim()) {
+        return res.status(400).json({
+          message: "Assignment title cannot be empty."
+        });
+      }
+
+      updates.title = title.trim();
+    }
+
+    if (typeof description === "string") {
+      updates.description = description;
+    }
+
+    if (deadline !== undefined) {
+      const selectedDeadline = new Date(deadline);
+
+      if (!deadline || Number.isNaN(selectedDeadline.getTime())) {
+        return res.status(400).json({
+          message: "Please provide a valid deadline."
+        });
+      }
+
+      updates.deadline = selectedDeadline;
+    }
+
+    const assignment = await Assignment.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
+
+    if (!assignment) {
+      return res.status(404).json({
+        message: "Assignment not found"
+      });
+    }
+
+    res.json({
+      message: "Assignment updated successfully",
+      assignment
+    });
+  } catch (error) {
+    console.error("Update assignment error:", error);
+    res.status(500).json({
+      message: "Could not update assignment"
+    });
+  }
+});
+
+// Admin activates or deactivates an assignment
 router.patch("/:id/status", adminOnly, async (req, res) => {
   try {
     const assignment = await Assignment.findByIdAndUpdate(
@@ -70,6 +134,7 @@ router.patch("/:id/status", adminOnly, async (req, res) => {
 
     res.json(assignment);
   } catch (error) {
+    console.error("Update assignment status error:", error);
     res.status(500).json({
       message: "Could not update assignment"
     });
